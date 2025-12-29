@@ -1,0 +1,1 @@
+This is my version of a personal Finance budget tracker. This allows you to input all for finances, expenses, savings etc. Only your information will be saved on your local drive and will not be shared with anyone else.
