@@ -1,0 +1,556 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import { 
+  PieChart, Pie, Cell, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Legend 
+} from 'recharts';
+import { 
+  Plus, Trash2, ChevronLeft, ChevronRight, DollarSign, 
+  LayoutDashboard, List, Calendar, Settings, Save, Download, RotateCcw
+} from 'lucide-react';
+
+// --- Components ---
+
+// 1. Stat Card Component
+const StatCard = ({ title, amount, subtitle, type = 'neutral' }) => {
+  const getColors = () => {
+    switch(type) {
+      case 'income': return 'bg-emerald-50 text-emerald-900 border-emerald-100';
+      case 'expense': return 'bg-rose-50 text-rose-900 border-rose-100';
+      case 'savings': return 'bg-blue-50 text-blue-900 border-blue-100';
+      default: return 'bg-stone-50 text-stone-800 border-stone-200';
+    }
+  };
+
+  return (
+    <div className={`p-4 rounded-xl border ${getColors()} shadow-sm flex flex-col items-center justify-center text-center transition-all hover:shadow-md`}>
+      <span className="text-xs font-semibold uppercase tracking-wider opacity-70 mb-1">{title}</span>
+      <span className="text-2xl font-bold font-serif mb-1">
+        ${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+      </span>
+      {subtitle && <span className="text-xs opacity-60">{subtitle}</span>}
+    </div>
+  );
+};
+
+// 2. ProgressBar Component
+const ProgressBar = ({ current, max, colorClass }) => {
+  const percentage = Math.min(100, Math.max(0, (current / max) * 100));
+  return (
+    <div className="h-2 w-full bg-stone-100 rounded-full overflow-hidden">
+      <div 
+        className={`h-full ${colorClass} transition-all duration-500 ease-out`} 
+        style={{ width: `${isNaN(percentage) ? 0 : percentage}%` }}
+      />
+    </div>
+  );
+};
+
+// 3. Editable Table Cell
+const EditableCell = ({ value, onChange, type = "text", prefix = "" }) => {
+  const [isEditing, setIsEditing] = useState(false);
+  const [tempValue, setTempValue] = useState(value);
+
+  useEffect(() => {
+    setTempValue(value);
+  }, [value]);
+
+  const handleBlur = () => {
+    setIsEditing(false);
+    onChange(tempValue);
+  };
+
+  return (
+    <div 
+      className={`relative p-2 rounded hover:bg-stone-50 cursor-pointer ${isEditing ? 'bg-white ring-2 ring-blue-100 z-10' : ''}`}
+      onClick={() => setIsEditing(true)}
+    >
+      {isEditing ? (
+        <input
+          autoFocus
+          type={type}
+          value={tempValue}
+          onChange={(e) => setTempValue(type === 'number' ? parseFloat(e.target.value) || 0 : e.target.value)}
+          onBlur={handleBlur}
+          onKeyDown={(e) => e.key === 'Enter' && handleBlur()}
+          className="w-full bg-transparent outline-none font-medium text-stone-800 text-right"
+        />
+      ) : (
+        <div className="w-full text-right truncate font-medium text-stone-700">
+          {prefix}{type === 'number' ? value.toLocaleString() : value}
+        </div>
+      )}
+    </div>
+  );
+};
+
+// --- Storage Hook ---
+// This hook saves state to localStorage automatically
+function useStickyState(defaultValue, key) {
+  const [value, setValue] = useState(() => {
+    try {
+      const stickyValue = window.localStorage.getItem(key);
+      return stickyValue !== null ? JSON.parse(stickyValue) : defaultValue;
+    } catch (e) {
+      return defaultValue;
+    }
+  });
+
+  useEffect(() => {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  }, [key, value]);
+
+  return [value, setValue];
+}
+
+// --- Main Application ---
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState('dashboard');
+  const [currentMonth, setCurrentMonth] = useState('September 2024');
+
+  // --- Initial Data State (Now Persistent) ---
+  
+  const defaultIncome = [
+    { id: 1, name: 'Paycheck 1', planned: 3200, actual: 3200 },
+    { id: 2, name: 'Paycheck 2', planned: 3200, actual: 3200 },
+    { id: 3, name: 'Side Hustle', planned: 500, actual: 650 },
+    { id: 4, name: 'Other', planned: 0, actual: 100 },
+  ];
+  const [incomeCategories, setIncomeCategories] = useStickyState(defaultIncome, 'budget_income');
+
+  const defaultBills = [
+    { id: 1, name: 'Rent / Mortgage', due: 1, amount: 1500, paid: true },
+    { id: 2, name: 'Electricity', due: 5, amount: 120, paid: true },
+    { id: 3, name: 'Water', due: 15, amount: 45, paid: false },
+    { id: 4, name: 'Internet', due: 18, amount: 80, paid: false },
+    { id: 5, name: 'Phone', due: 22, amount: 65, paid: false },
+    { id: 6, name: 'Insurance', due: 28, amount: 110, paid: false },
+  ];
+  const [billCategories, setBillCategories] = useStickyState(defaultBills, 'budget_bills');
+
+  const defaultBudgets = [
+    { id: 1, category: 'Groceries', limit: 600, color: '#A78BFA' }, // Purple
+    { id: 2, category: 'Dining Out', limit: 200, color: '#F472B6' }, // Pink
+    { id: 3, category: 'Transport', limit: 150, color: '#34D399' }, // Green
+    { id: 4, category: 'Shopping', limit: 200, color: '#FBBF24' }, // Yellow
+    { id: 5, category: 'Entertainment', limit: 100, color: '#60A5FA' }, // Blue
+    { id: 6, category: 'Health', limit: 100, color: '#F87171' }, // Red
+  ];
+  const [expenseBudgets, setExpenseBudgets] = useStickyState(defaultBudgets, 'budget_limits');
+
+  const defaultTransactions = [
+    { id: 1, date: '2024-09-02', description: 'Trader Joes', category: 'Groceries', amount: 85.50 },
+    { id: 2, date: '2024-09-05', description: 'Shell Station', category: 'Transport', amount: 45.00 },
+    { id: 3, date: '2024-09-07', description: 'Date Night', category: 'Dining Out', amount: 65.00 },
+    { id: 4, date: '2024-09-10', description: 'Target Run', category: 'Shopping', amount: 120.25 },
+    { id: 5, date: '2024-09-12', description: 'Whole Foods', category: 'Groceries', amount: 115.00 },
+  ];
+  const [transactions, setTransactions] = useStickyState(defaultTransactions, 'budget_transactions');
+
+  const defaultSavings = [
+    { id: 1, name: 'Emergency Fund', goal: 10000, current: 5000, monthlyContribution: 500 },
+    { id: 2, name: 'Vacation', goal: 2000, current: 800, monthlyContribution: 200 },
+  ];
+  const [savingsGoals, setSavingsGoals] = useStickyState(defaultSavings, 'budget_savings');
+
+  // --- Calculations ---
+
+  const totalIncomePlanned = incomeCategories.reduce((acc, item) => acc + item.planned, 0);
+  const totalIncomeActual = incomeCategories.reduce((acc, item) => acc + item.actual, 0);
+
+  const totalBills = billCategories.reduce((acc, item) => acc + item.amount, 0);
+  const billsPaid = billCategories.filter(b => b.paid).reduce((acc, item) => acc + item.amount, 0);
+
+  // Calculate actual spending per category based on transactions
+  const expensesWithActuals = useMemo(() => {
+    return expenseBudgets.map(budget => {
+      const actual = transactions
+        .filter(t => t.category === budget.category)
+        .reduce((sum, t) => sum + t.amount, 0);
+      return { ...budget, actual, remaining: budget.limit - actual };
+    });
+  }, [expenseBudgets, transactions]);
+
+  const totalVariableBudget = expensesWithActuals.reduce((acc, item) => acc + item.limit, 0);
+  const totalVariableActual = expensesWithActuals.reduce((acc, item) => acc + item.actual, 0);
+  
+  const totalSavingsPlanned = savingsGoals.reduce((acc, item) => acc + item.monthlyContribution, 0);
+
+  const totalBudgeted = totalBills + totalVariableBudget + totalSavingsPlanned;
+  const totalSpent = billsPaid + totalVariableActual + totalSavingsPlanned; // Assuming savings are "spent" transfers
+
+  const leftToSpend = totalIncomeActual - totalSpent;
+  const projectedBalance = totalIncomePlanned - totalBudgeted;
+
+  // --- Handlers ---
+
+  const addTransaction = () => {
+    const newTx = {
+      id: Date.now(),
+      date: new Date().toISOString().split('T')[0],
+      description: 'New Transaction',
+      category: 'Groceries',
+      amount: 0
+    };
+    setTransactions([newTx, ...transactions]);
+  };
+
+  const deleteTransaction = (id) => {
+    setTransactions(transactions.filter(t => t.id !== id));
+  };
+
+  const updateTransaction = (id, field, value) => {
+    setTransactions(transactions.map(t => t.id === id ? { ...t, [field]: value } : t));
+  };
+
+  const toggleBillPaid = (id) => {
+    setBillCategories(billCategories.map(b => b.id === id ? { ...b, paid: !b.paid } : b));
+  };
+
+  const resetData = () => {
+    if(window.confirm("Are you sure? This will delete all your local data and reset to the demo data.")) {
+      setIncomeCategories(defaultIncome);
+      setBillCategories(defaultBills);
+      setExpenseBudgets(defaultBudgets);
+      setTransactions(defaultTransactions);
+      setSavingsGoals(defaultSavings);
+    }
+  };
+
+  // --- Render Helpers ---
+
+  const COLORS = ['#A78BFA', '#F472B6', '#34D399', '#FBBF24', '#60A5FA', '#F87171', '#9CA3AF'];
+
+  // --- Main Views ---
+
+  const DashboardView = () => (
+    <div className="space-y-6 animate-in fade-in duration-500">
+      
+      {/* Top Summary Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        <StatCard title="Total Income" amount={totalIncomeActual} subtitle={`Planned: $${totalIncomePlanned.toLocaleString()}`} type="income" />
+        <StatCard title="Total Expenses" amount={totalSpent} subtitle={`Budgeted: $${totalBudgeted.toLocaleString()}`} type="expense" />
+        <StatCard title="Left to Spend" amount={leftToSpend} subtitle={leftToSpend > 0 ? "You're doing great!" : "Over budget"} type="savings" />
+        <StatCard title="Zero-Based Balance" amount={projectedBalance} subtitle="Projected Leftover" />
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        
+        {/* Left Column: Tables */}
+        <div className="lg:col-span-7 space-y-6">
+          
+          {/* Income Table */}
+          <div className="bg-white rounded-xl shadow-sm border border-stone-200 overflow-hidden">
+            <div className="bg-stone-50 px-6 py-3 border-b border-stone-200 flex justify-between items-center">
+              <h3 className="font-serif font-bold text-stone-700">Income Sources</h3>
+              <span className="text-xs font-mono text-stone-500 bg-stone-100 px-2 py-1 rounded">EDITABLE</span>
+            </div>
+            <table className="w-full text-sm">
+              <thead className="bg-stone-50 text-stone-500 font-medium">
+                <tr>
+                  <th className="px-6 py-2 text-left">Source</th>
+                  <th className="px-6 py-2 text-right">Planned</th>
+                  <th className="px-6 py-2 text-right">Actual</th>
+                  <th className="px-6 py-2 text-right">Diff</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-stone-100">
+                {incomeCategories.map(item => (
+                  <tr key={item.id} className="hover:bg-stone-50/50">
+                    <td className="px-4 py-1">
+                      <EditableCell value={item.name} onChange={(v) => {
+                        setIncomeCategories(incomeCategories.map(i => i.id === item.id ? {...i, name: v} : i))
+                      }} />
+                    </td>
+                    <td className="px-4 py-1">
+                      <EditableCell type="number" prefix="$" value={item.planned} onChange={(v) => {
+                        setIncomeCategories(incomeCategories.map(i => i.id === item.id ? {...i, planned: v} : i))
+                      }} />
+                    </td>
+                    <td className="px-4 py-1">
+                      <EditableCell type="number" prefix="$" value={item.actual} onChange={(v) => {
+                        setIncomeCategories(incomeCategories.map(i => i.id === item.id ? {...i, actual: v} : i))
+                      }} />
+                    </td>
+                    <td className={`px-6 py-3 text-right font-medium ${item.actual >= item.planned ? 'text-emerald-600' : 'text-stone-400'}`}>
+                      ${(item.actual - item.planned).toLocaleString()}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Bills Table */}
+          <div className="bg-white rounded-xl shadow-sm border border-stone-200 overflow-hidden">
+             <div className="bg-stone-50 px-6 py-3 border-b border-stone-200 flex justify-between items-center">
+              <h3 className="font-serif font-bold text-stone-700">Fixed Bills</h3>
+              <span className="text-xs text-stone-400">Check to mark paid</span>
+            </div>
+            <table className="w-full text-sm">
+              <thead className="bg-stone-50 text-stone-500 font-medium">
+                <tr>
+                  <th className="px-6 py-2 text-left w-10">Paid</th>
+                  <th className="px-6 py-2 text-left">Bill</th>
+                  <th className="px-6 py-2 text-left">Due Date</th>
+                  <th className="px-6 py-2 text-right">Amount</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-stone-100">
+                {billCategories.map(item => (
+                  <tr key={item.id} className={`hover:bg-stone-50/50 transition-colors ${item.paid ? 'opacity-50' : ''}`}>
+                    <td className="px-6 py-3">
+                      <input 
+                        type="checkbox" 
+                        checked={item.paid} 
+                        onChange={() => toggleBillPaid(item.id)}
+                        className="w-4 h-4 rounded border-stone-300 text-emerald-600 focus:ring-emerald-500" 
+                      />
+                    </td>
+                    <td className="px-6 py-3 font-medium text-stone-700">{item.name}</td>
+                    <td className="px-6 py-3 text-stone-500">{item.due}th</td>
+                    <td className="px-6 py-3 text-right font-medium text-stone-700">${item.amount}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+           {/* Variable Expenses Table */}
+           <div className="bg-white rounded-xl shadow-sm border border-stone-200 overflow-hidden">
+             <div className="bg-stone-50 px-6 py-3 border-b border-stone-200 flex justify-between items-center">
+              <h3 className="font-serif font-bold text-stone-700">Cash Envelopes / Variable</h3>
+              <span className="text-xs text-stone-400">Auto-updates from Transactions</span>
+            </div>
+            <div className="p-4 space-y-4">
+              {expensesWithActuals.map(item => (
+                <div key={item.id} className="space-y-1">
+                  <div className="flex justify-between text-sm">
+                    <span className="font-medium text-stone-700 flex items-center gap-2">
+                      <div className="w-2 h-2 rounded-full" style={{backgroundColor: item.color}}></div>
+                      {item.category}
+                    </span>
+                    <span className="text-stone-500">
+                      ${item.actual.toLocaleString()} / <span className="text-stone-800 font-medium">${item.limit.toLocaleString()}</span>
+                    </span>
+                  </div>
+                  <ProgressBar 
+                    current={item.actual} 
+                    max={item.limit} 
+                    colorClass={item.actual > item.limit ? 'bg-rose-500' : 'bg-emerald-400'} 
+                  />
+                  <div className="text-xs text-right text-stone-400">
+                    {item.remaining >= 0 ? `$${item.remaining.toLocaleString()} left` : `$${Math.abs(item.remaining).toLocaleString()} over`}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+        </div>
+
+        {/* Right Column: Charts */}
+        <div className="lg:col-span-5 space-y-6">
+          
+          {/* Spending Breakdown Chart */}
+          <div className="bg-white p-6 rounded-xl shadow-sm border border-stone-200 h-96">
+            <h3 className="font-serif font-bold text-stone-700 mb-4 text-center">Spending Breakdown</h3>
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Pie
+                  data={expensesWithActuals}
+                  cx="50%"
+                  cy="50%"
+                  innerRadius={60}
+                  outerRadius={80}
+                  paddingAngle={5}
+                  dataKey="actual"
+                >
+                  {expensesWithActuals.map((entry, index) => (
+                    <Cell key={`cell-${index}`} fill={entry.color} />
+                  ))}
+                </Pie>
+                <Tooltip 
+                  formatter={(value) => `$${value}`}
+                  contentStyle={{ backgroundColor: '#fff', borderRadius: '8px', border: '1px solid #e7e5e4' }}
+                />
+                <Legend verticalAlign="bottom" height={36}/>
+              </PieChart>
+            </ResponsiveContainer>
+          </div>
+
+          {/* Savings Goals */}
+          <div className="bg-white p-6 rounded-xl shadow-sm border border-stone-200">
+            <h3 className="font-serif font-bold text-stone-700 mb-4">Savings Goals</h3>
+            <div className="space-y-6">
+              {savingsGoals.map(goal => (
+                <div key={goal.id}>
+                  <div className="flex justify-between text-sm mb-2">
+                    <span className="font-medium text-stone-700">{goal.name}</span>
+                    <span className="text-stone-500">${goal.current.toLocaleString()} of ${goal.goal.toLocaleString()}</span>
+                  </div>
+                  <ProgressBar current={goal.current} max={goal.goal} colorClass="bg-blue-400" />
+                </div>
+              ))}
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  );
+
+  const TransactionsView = () => (
+    <div className="bg-white rounded-xl shadow-sm border border-stone-200 overflow-hidden animate-in fade-in duration-500">
+      <div className="p-4 border-b border-stone-200 flex justify-between items-center bg-stone-50">
+        <div>
+          <h2 className="font-serif font-bold text-xl text-stone-800">Transaction Log</h2>
+          <p className="text-sm text-stone-500">Enter expenses here to update your budget automatically.</p>
+        </div>
+        <button 
+          onClick={addTransaction}
+          className="flex items-center gap-2 bg-stone-800 text-white px-4 py-2 rounded-lg hover:bg-stone-700 transition-colors shadow-sm text-sm"
+        >
+          <Plus size={16} /> Add Transaction
+        </button>
+      </div>
+      
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-sm">
+          <thead className="bg-stone-50 text-stone-500 font-medium border-b border-stone-200">
+            <tr>
+              <th className="px-6 py-3 w-32">Date</th>
+              <th className="px-6 py-3">Description</th>
+              <th className="px-6 py-3 w-48">Category</th>
+              <th className="px-6 py-3 w-32 text-right">Amount</th>
+              <th className="px-6 py-3 w-16"></th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-stone-100">
+            {transactions.map(t => (
+              <tr key={t.id} className="hover:bg-stone-50/50 group">
+                <td className="px-4 py-2">
+                  <input 
+                    type="date" 
+                    value={t.date}
+                    onChange={(e) => updateTransaction(t.id, 'date', e.target.value)}
+                    className="bg-transparent outline-none w-full text-stone-600 font-mono text-xs"
+                  />
+                </td>
+                <td className="px-4 py-2">
+                   <input 
+                    type="text" 
+                    value={t.description}
+                    onChange={(e) => updateTransaction(t.id, 'description', e.target.value)}
+                    className="bg-transparent outline-none w-full text-stone-800 font-medium placeholder-stone-300"
+                    placeholder="Description"
+                  />
+                </td>
+                <td className="px-4 py-2">
+                  <select 
+                    value={t.category}
+                    onChange={(e) => updateTransaction(t.id, 'category', e.target.value)}
+                    className="bg-transparent outline-none w-full text-stone-600 cursor-pointer"
+                  >
+                    {expenseBudgets.map(b => (
+                      <option key={b.id} value={b.category}>{b.category}</option>
+                    ))}
+                  </select>
+                </td>
+                <td className="px-4 py-2 text-right">
+                  <input 
+                    type="number" 
+                    value={t.amount}
+                    onChange={(e) => updateTransaction(t.id, 'amount', parseFloat(e.target.value) || 0)}
+                    className="bg-transparent outline-none w-full text-right text-stone-800 font-mono"
+                  />
+                </td>
+                <td className="px-4 py-2 text-center">
+                  <button 
+                    onClick={() => deleteTransaction(t.id)}
+                    className="text-stone-300 hover:text-rose-500 transition-colors opacity-0 group-hover:opacity-100"
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {transactions.length === 0 && (
+        <div className="p-12 text-center text-stone-400">
+          No transactions yet. Click "Add Transaction" to start tracking.
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen bg-[#FDFCF8] text-stone-800 font-sans selection:bg-rose-100">
+      
+      {/* Sidebar / Navigation */}
+      <nav className="fixed top-0 left-0 h-full w-20 bg-stone-900 flex flex-col items-center py-8 z-50 shadow-xl hidden md:flex">
+        <div className="text-white mb-12 bg-stone-800 p-2 rounded-xl">
+          <DollarSign size={24} />
+        </div>
+        
+        <div className="space-y-8 flex flex-col items-center w-full">
+          <NavButton icon={<LayoutDashboard size={20} />} active={activeTab === 'dashboard'} onClick={() => setActiveTab('dashboard')} tooltip="Dashboard" />
+          <NavButton icon={<List size={20} />} active={activeTab === 'transactions'} onClick={() => setActiveTab('transactions')} tooltip="Transactions" />
+          <NavButton icon={<Calendar size={20} />} active={activeTab === 'calendar'} onClick={() => {}} tooltip="Calendar (Coming Soon)" />
+        </div>
+
+        <div className="mt-auto space-y-6 flex flex-col items-center w-full">
+           <NavButton icon={<RotateCcw size={20} />} onClick={resetData} tooltip="Reset Data" />
+           <NavButton icon={<Settings size={20} />} onClick={() => {}} />
+        </div>
+      </nav>
+
+      {/* Mobile Nav */}
+      <div className="md:hidden fixed bottom-0 left-0 w-full bg-white border-t border-stone-200 z-50 flex justify-around p-4 shadow-lg">
+         <button onClick={() => setActiveTab('dashboard')} className={`${activeTab === 'dashboard' ? 'text-stone-900' : 'text-stone-400'}`}><LayoutDashboard /></button>
+         <button onClick={() => setActiveTab('transactions')} className={`${activeTab === 'transactions' ? 'text-stone-900' : 'text-stone-400'}`}><List /></button>
+         <button onClick={resetData} className="text-stone-400"><RotateCcw /></button>
+      </div>
+
+      {/* Main Content Area */}
+      <main className="md:ml-20 p-6 md:p-12 max-w-7xl mx-auto pb-24 md:pb-12">
+        
+        {/* Header */}
+        <header className="flex flex-col md:flex-row justify-between items-start md:items-end mb-8 gap-4 border-b border-stone-200 pb-6">
+          <div>
+            <h1 className="text-3xl md:text-4xl font-serif font-bold text-stone-900 mb-2 tracking-tight">Monthly Budget</h1>
+            <p className="text-stone-500">Track your cash flow and stay on target.</p>
+          </div>
+
+          <div className="flex items-center gap-4 bg-white p-1 rounded-lg border border-stone-200 shadow-sm">
+            <button className="p-2 hover:bg-stone-50 rounded text-stone-500"><ChevronLeft size={20} /></button>
+            <span className="font-medium text-stone-700 min-w-[140px] text-center">{currentMonth}</span>
+            <button className="p-2 hover:bg-stone-50 rounded text-stone-500"><ChevronRight size={20} /></button>
+          </div>
+        </header>
+
+        {/* Dynamic Content */}
+        {activeTab === 'dashboard' ? <DashboardView /> : <TransactionsView />}
+
+      </main>
+    </div>
+  );
+}
+
+// Sub-component for Nav
+const NavButton = ({ icon, active, onClick, tooltip }) => (
+  <button 
+    onClick={onClick}
+    className={`p-3 rounded-xl transition-all duration-300 group relative
+      ${active ? 'bg-white text-stone-900 shadow-lg scale-110' : 'text-stone-400 hover:text-white hover:bg-stone-800'}
+    `}
+  >
+    {icon}
+    {tooltip && (
+      <span className="absolute left-14 bg-stone-800 text-white text-xs px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none z-50">
+        {tooltip}
+      </span>
+    )}
+  </button>
+);
